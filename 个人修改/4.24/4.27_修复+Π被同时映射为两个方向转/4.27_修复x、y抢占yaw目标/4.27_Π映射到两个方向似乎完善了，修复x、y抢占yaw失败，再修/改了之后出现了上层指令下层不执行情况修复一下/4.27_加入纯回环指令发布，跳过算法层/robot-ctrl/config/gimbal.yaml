@@ -1,0 +1,7 @@
+# params.yaml (新格式)
+gimbal_node:
+  ros__parameters:
+    imu_topic: "/robot/imu_raw"
+    yaw_motor: 4
+    pitch_motor: 1
+    roll_motor: 2

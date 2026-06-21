@@ -1,0 +1,10 @@
+[Unit]
+Description=deeproute robot
+After=network.target serial-getty@ttyACM1.service
+
+[Service]
+ExecStart=/opt/deeproute/robot/robot.sh
+Restart=always
+
+[Install]
+WantedBy=multi-user.target

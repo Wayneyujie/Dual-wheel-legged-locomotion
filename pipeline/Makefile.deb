@@ -1,0 +1,18 @@
+#!/usr/bin/make -f
+
+project = robot
+all: build createdeb
+	echo "OK"
+build:
+	mkdir -p /pipeline/opt/deeproute
+	cd ../sensors;catkin_make -j8;catkin_make install -DCMAKE_INSTALL_PREFIX=/pipeline/opt/deeproute/${project}
+	cd ../robot-ctrl;catkin_make -j8;catkin_make install -DCMAKE_INSTALL_PREFIX=/pipeline/opt/deeproute/${project}
+	cd ../vins;catkin_make -j8;catkin_make install -DCMAKE_INSTALL_PREFIX=/pipeline/opt/deeproute/${project}
+	mv ./DEBIAN /pipeline/
+	cp ../robot.sh /pipeline/opt/deeproute/${project}
+	cp ../robot.service /pipeline/opt/deeproute/${project}
+	cp ../record.sh /pipeline/opt/deeproute/${project}
+	cp ../simple_pwm.py /pipeline/opt/deeproute/${project}
+	cp ../can.sh /pipeline/opt/deeproute/${project}
+createdeb:
+	cd /pipeline && chmod -R 775 * && dpkg-deb -b .  /pipeline/opt/deeproute/$(project)/$(project).deb

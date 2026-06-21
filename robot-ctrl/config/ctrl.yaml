@@ -1,0 +1,49 @@
+# params.yaml (新格式)
+ctrl_node:
+  ros__parameters:
+    static_distance_threshold: 0.2 # meter
+    static_yaw_threshold: 5.0 # degree
+    velocity:
+      x_pid:
+        kp: 0.1         # 比例系数
+        ki: 0.1          # 积分系数
+        kd: 15.0        # 微分系数
+        integral_time: 1.0  # 积分时间窗口
+        dt: 0.01         # 控制周期
+        min_output: -0.8 # 最小输出（线性速度）
+        max_output: 0.8  # 最大输出（线性速度）
+        max_speed: 1.0   # 最大速度限制
+        pid_mode: 1.0   # 0 位置式，1增量式
+
+      z_pid:
+        kp: 1.0          # 比例系数
+        ki: 1.0         # 积分系数
+        kd: 15.0         # 微分系数
+        integral_time: 1.0  # 积分时间窗口
+        dt: 0.02          # 控制周期
+        min_output: -1.0 # 最小输出（角速度）
+        max_output: 1.0  # 最大输出（角速度）
+        max_speed: 1.0   # 最大速度限制
+        pid_mode: 1.0
+
+    position:
+      x_pid:
+        kp: 0.1         # 比例系数
+        ki: 1.0          # 积分系数
+        kd: 2.0        # 微分系数
+        integral_time: 1.0  # 积分时间窗口
+        dt: 0.1         # 控制周期
+        min_output: -0.9 # 最小输出（线性速度）
+        max_output: 0.9  # 最大输出（线性速度）
+        max_speed: 2.0   # 最大速度限制
+        pid_mode: 0.0 
+      z_pid:
+        kp: 4.000          # 比例系数
+        ki: 5.000         # 积分系数
+        kd: 5.00         # 微分系数
+        integral_time: 1.0  # 积分时间窗口
+        dt: 0.1          # 控制周期
+        min_output: -8.0 # 最小输出（角速度）
+        max_output: 8.0 # 最大输出（角速度）
+        max_speed: 2.0   # 最大速度限制
+        pid_mode: 0.0

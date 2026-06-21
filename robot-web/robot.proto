@@ -1,0 +1,30 @@
+syntax = "proto3";
+
+package deeproute.robot;
+
+message ShotPoint {
+    bytes name = 1;
+    double lat = 2;
+    double lon = 3;
+}
+
+message NaviInfo {
+    message Point {
+        bytes name = 1;
+        bytes latlon_point = 2;
+        bytes address = 3;
+        bytes typecode = 4;
+        bytes typedes = 5;
+    }
+    uint64 timestamp = 1;
+    repeated Point point = 2;
+    bytes screenshot = 3;
+    bytes navidata = 4;
+    repeated ShotPoint shotpoints = 5;
+}
+
+message RobotGeo {
+    uint64 timestamp = 1;
+    double lat = 2;
+    double lon = 3;
+}

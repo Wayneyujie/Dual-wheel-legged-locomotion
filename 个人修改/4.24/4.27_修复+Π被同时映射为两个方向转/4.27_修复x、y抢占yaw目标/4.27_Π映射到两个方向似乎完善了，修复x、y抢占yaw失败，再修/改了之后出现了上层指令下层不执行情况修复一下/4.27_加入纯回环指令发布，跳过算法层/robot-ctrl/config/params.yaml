@@ -1,0 +1,177 @@
+# params.yaml (新格式)
+tron1_node:
+  ros__parameters:
+    position_ctl_on: 2
+    sx_target: 0.0
+    sy_target: 0.0
+    sz_target: 0.0
+
+    vx_target: 0.0    # X轴线性速度目标
+    vz_target: 0.0    # Z轴角速度目标
+    axpid_rate: 0.003
+    azpid_rate: 0.003
+    static_yaw: 0.8  # 静态偏航角补偿（可选，支持动态修改）
+    static_yaw_threshold: 0.15  # 目标点角度阈值（可选，支持动态修改）
+    static_distance_threshold: 0.15  # 目标点距离阈值（可选，支持动态修改）
+    mode: 2  # 0静止， 1直走， 2旋转， 3圆弧， 4斜坡
+
+    M0_STATIC:
+      x_pid:
+        kp: 1.0         # 比例系数
+        ki: 3.0          # 积分系数
+        kd: 1.0        # 微分系数
+        integral_time: 1.0  # 积分时间窗口
+        dt: 0.01         # 控制周期
+        min_output: -0.5 # 最小输出（线性速度）
+        max_output: 0.5  # 最大输出（线性速度）
+        max_speed: 0.08   # 最大速度限制
+        pid_mode: 0.0   # 0 位置式，1增量式
+
+      z_pid:
+        kp: 1.5          # 比例系数
+        ki: 0.05         # 积分系数
+        kd: 0.05         # 微分系数
+        integral_time: 1.0  # 积分时间窗口
+        dt: 0.1          # 控制周期
+        min_output: -0.99 # 最小输出（角速度）
+        max_output: 0.99  # 最大输出（角速度）
+        max_speed: 2.0   # 最大速度限制
+        pid_mode: 0.0 
+
+    M1_FORWARD:
+      x_pid:
+        kp: 1.2         # 比例系数
+        ki: 0.5          # 积分系数
+        kd: 0.02        # 微分系数
+        integral_time: 1.0  # 积分时间窗口
+        dt: 0.01         # 控制周期
+        min_output: -0.5 # 最小输出（线性速度）
+        max_output: 0.5  # 最大输出（线性速度）
+        max_speed: 2.0   # 最大速度限制
+        pid_mode: 0.0 
+      z_pid:
+        kp: 0.000          # 比例系数
+        ki: 0.000         # 积分系数
+        kd: 0.00         # 微分系数
+        integral_time: 1.0  # 积分时间窗口
+        dt: 0.1          # 控制周期
+        min_output: -0.99 # 最小输出（角速度）
+        max_output: 0.99  # 最大输出（角速度）
+        max_speed: 2.0   # 最大速度限制
+        pid_mode: 0.0
+
+    M1_FAST:
+      x_pid:
+        kp: 4.0         # 比例系数
+        ki: 2.0          # 积分系数
+        kd: 0.1        # 微分系数
+        integral_time: 1.0  # 积分时间窗口
+        dt: 0.01         # 控制周期
+        min_output: -0.5 # 最小输出（线性速度）
+        max_output: 0.5  # 最大输出（线性速度）
+        max_speed: 2.0   # 最大速度限制
+        pid_mode: 0.0 
+      z_pid:
+        kp: 0.000          # 比例系数
+        ki: 0.000         # 积分系数
+        kd: 0.00         # 微分系数
+        integral_time: 1.0  # 积分时间窗口
+        dt: 0.1          # 控制周期
+        min_output: -0.99 # 最小输出（角速度）
+        max_output: 0.99  # 最大输出（角速度）
+        max_speed: 2.0   # 最大速度限制
+        pid_mode: 0.0 
+
+
+    M3_SPIN:
+      x_pid:
+        kp: 0.0         # 比例系数
+        ki: 0.0          # 积分系数
+        kd: 0.0        # 微分系数
+        integral_time: 1.0  # 积分时间窗口
+        dt: 0.01         # 控制周期
+        min_output: -0.5 # 最小输出（线性速度）
+        max_output: 0.5  # 最大输出（线性速度）
+        max_speed: 2.0   # 最大速度限制
+        pid_mode: 0.0 
+      z_pid:
+        kp: 3.0          # 比例系数
+        ki: 0.2         # 积分系数
+        kd: 0.1         # 微分系数
+        integral_time: 1.0  # 积分时间窗口
+        dt: 0.1          # 控制周期
+        min_output: -0.99 # 最小输出（角速度）
+        max_output: 0.99  # 最大输出（角速度）
+        max_speed: 2.0   # 最大速度限制
+        pid_mode: 0.0 
+
+    M4_CURVE:
+      x_pid:
+        kp: 1.0         # 比例系数
+        ki: 0.04          # 积分系数
+        kd: 0.04      # 微分系数
+        integral_time: 1.0  # 积分时间窗口
+        dt: 0.01         # 控制周期
+        min_output: -1.0 # 最小输出（线性速度）
+        max_output: 1.0  # 最大输出（线性速度）
+        max_speed: 2.0   # 最大速度限制
+        pid_mode: 0.0 
+      z_pid:
+        kp: 2.0          # 比例系数
+        ki: 0.05         # 积分系数
+        kd: 0.01         # 微分系数
+        integral_time: 1.0  # 积分时间窗口
+        dt: 0.1          # 控制周期
+        min_output: -0.99 # 最小输出（角速度）
+        max_output: 0.99  # 最大输出（角速度）
+        max_speed: 2.0   # 最大速度限制
+        pid_mode: 0.0 
+
+    S0_POSITION:
+      x_pid:
+        kp: 1.2         # 比例系数
+        ki: 0.9          # 积分系数
+        kd: 0.8       # 微分系数
+        integral_time: 1.0  # 积分时间窗口
+        dt: 0.01         # 控制周期
+        min_output: -0.5 # 最小输出（线性速度）
+        max_output: 0.5  # 最大输出（线性速度）
+        max_speed: 2.0   # 最大速度限制
+        pid_mode: 0.0 
+      z_pid:
+        kp: 1.0         # 比例系数
+        ki: 1.0          # 积分系数
+        kd: 0.5       # 微分系数
+        integral_time: 1.0  # 积分时间窗口
+        dt: 0.1          # 控制周期
+        min_output: -1.0 # 最小输出（角速度）
+        max_output: 1.0  # 最大输出（角速度）
+        max_speed: 1.0   # 最大速度限制
+        pid_mode: 0.0
+
+    S1_POSSTATIC:
+      x_pid:
+        kp: 1.2         # 比例系数
+        ki: 1.0         # 积分系数
+        kd: 1.0      # 微分系数
+        integral_time: 1.0  # 积分时间窗口
+        dt: 0.01         # 控制周期
+        min_output: -0.5 # 最小输出（线性速度）
+        max_output: 0.5  # 最大输出（线性速度）
+        max_speed: 2.0   # 最大速度限制
+        pid_mode: 0.0
+        max_val: 0.1
+      z_pid:
+        kp: 1.0         # 比例系数
+        ki: 1.0          # 积分系数
+        kd: 0.5       # 微分系数
+        integral_time: 1.0  # 积分时间窗口
+        dt: 0.1          # 控制周期
+        min_output: -1.0 # 最小输出（角速度）
+        max_output: 1.0  # 最大输出（角速度）
+        max_speed: 1.0   # 最大速度限制
+        pid_mode: 0.0
+
+    
+
+

@@ -1,0 +1,21 @@
+PROJECT=robot
+
+echo "${PROJECT} installed on path /opt/deeproute/${PROJECT}"
+
+# echo Upgrading camera firmware. It will cost about 12 minutes!!
+# /opt/deeproute/${PROJECT}/firmware/upgrade/upgrade.sh
+# echo Upgrade camera firmware success.
+# echo [^-^]
+
+cp /opt/deeproute/${PROJECT}/${PROJECT}.service /lib/systemd/system/
+systemctl daemon-reload
+systemctl enable robot
+systemctl start robot
+
+rm -rf /opt/deeproute/${PROJECT}/${PROJECT}.deb
+
+echo
+echo Deeproute.ai!!!
+echo
+
+exit 0

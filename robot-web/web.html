@@ -1,0 +1,306 @@
+<!DOCTYPE html>
+<html lang="en">
+<meta charset="UTF-8">
+<head>
+    <title>Deeproute Robot</title>
+    <script type="text/javascript" src="https://cdnjs.cloudflare.com/ajax/libs/roslibjs/1.1.0/roslib.min.js"></script>
+    <script type="text/javascript" src="https://cdnjs.cloudflare.com/ajax/libs/jquery/3.6.0/jquery.min.js"></script>
+    <style>
+      .image-grid {
+          display: grid;
+          grid-template-columns: repeat(3, 1fr); /* 每行显示 3 张图 */
+          grid-template-rows: repeat(2, auto);   /* 总共 2 行 */
+          gap: 10px;                              /* 图片和标题之间间距 */
+      }
+      .image-container {
+          text-align: center; /* 让图片和标题居中 */
+      }
+      .image-container img {
+          width: 100%; /* 图片宽度为容器宽度 */
+          height: auto; /* 保持图片宽高比 */
+          display: block;
+      }
+      .image-title {
+          margin-top: 5px; /* 标题与图片之间的间距 */
+      }
+      /* 添加按钮样式 */
+      button {
+          padding: 12px 24px;  /* 增加内边距 */
+          font-size: 18px;     /* 增大字体 */
+          margin: 5px;         /* 按钮之间的间距 */
+          cursor: pointer;     /* 鼠标悬停时显示手型 */
+          background-color: #4CAF50; /* 绿色背景 */
+          color: white;        /* 白色文字 */
+          border: none;        /* 移除边框 */
+          border-radius: 4px;  /* 圆角 */
+          transition: background-color 0.3s; /* 添加过渡效果 */
+      }
+      button:hover {
+          background-color: #45a049; /* 鼠标悬停时颜色变深 */
+      }
+      #Start {
+          background-color: #4CAF50; /* 绿色 */
+      }
+      #Stop {
+          background-color: #f44336; /* 红色 */
+      }
+      #Reboot {
+          background-color: #d4ad2d; /* 黄色 */
+      }
+      #RestartTrack {
+          background-color: #332175; /* 紫色 */
+      }
+      #Inference {
+          background-color: #2196F3; /* 蓝色 */
+      }
+      #Move {
+          background-color: #2196F3; /* 蓝色 */
+      }
+    </style>
+</head>
+<body>
+  <h1>Deeproute Robot ROBOT_ID</h1>
+  <button id="Start">开始录制</button>
+  <button id="Stop">停止录制</button>
+  <button id="RestartTrack" onclick="publishRestartMessage()">重启轨迹</button>
+  <button id="Reboot">重启服务</button>
+  <button id="Move" onclick="publishTron1Cmd('start')">移动</button>
+  <button id="Move" onclick="publishTron1Cmd('sit')">坐下</button>
+  <button id="Move" onclick="publishTron1Cmd('static')">静止</button>
+  <button id="Move" onclick="publishTron1Cmd('end')">停止</button>
+  <button id="Move" onclick="publishPath(document.getElementById('rosTopicText').value)">下发轨迹</button>
+  <button id="Move" onclick="publishTron1Cmd('head')">头部设零</button>
+  <button id="Move" onclick="publishTron1Cmd('pairing')">遥控器配对</button>
+  <div style="margin: 10px;">
+    <input type="text" id="taskInput" placeholder="请输入任务描述" style="padding: 8px; font-size: 16px; width: 300px; margin-right: 10px;">
+    <button id="Inference" onclick="publishInferenceCmd('vla:' + document.getElementById('taskInput').value)" style="vertical-align: middle;">推理任务</button>
+    <button id="Inference" onclick="publishInferenceCmd('stop:')" style="vertical-align: middle;">终止任务</button>
+  </div>
+  <div style="margin: 10px;">
+    <textarea id="rosTopicText" style="width: 100%; min-height: 100px; padding: 10px; border: 1px solid #ccc; background-color: #f5f5f5; font-family: monospace; resize: vertical;">等待推理轨迹...</textarea>
+  </div>
+  <div class="frame-rate" id="Pose">Pose Frame Rate: Calculating...</div>
+  <div class="frame-rate" id="imuFrameRate">IMU Frame Rate: Calculating...</div>
+  <div class="frame-rate" id="Front 1">Front 1 Frame Rate: Calculating...</div>
+  <div class="frame-rate" id="Front 2">Front 2 Frame Rate: Calculating...</div>
+  <div class="frame-rate" id="Camera 1">Camera 1 Frame Rate: Calculating...</div>
+  <div class="frame-rate" id="Camera 2">Camera 2 Frame Rate: Calculating...</div>
+  <div class="frame-rate" id="Camera 3">Camera 3 Frame Rate: Calculating...</div>
+  <div class="frame-rate" id="Camera 4">Camera 4 Frame Rate: Calculating...</div>
+  <div class="frame-rate" id="Track">Track Frame Rate: Calculating...</div>
+  <div class="frame-rate" id="Navi">Navi Frame Rate: Calculating...</div>
+  <div class="image-grid" id="imageGrid">
+  </div>
+  <script>
+    var ipport = window.location.href.match(/:\/\/(.[^/]+)/)[1];
+    var rosurl = 'ws://' + ipport.split(':')[0] + ':rosbridge_port';
+    var ros = new ROSLIB.Ros({
+        url : rosurl
+    });
+    var vlnws = new WebSocket('ws://10.16.11.38:9900');
+
+    vlnws.onmessage = function(event) {
+        console.log('Received message from vlnws: ', event.data);
+        const data = JSON.parse(event.data);
+        const messages = data.message.split('\n');
+        document.getElementById('rosTopicText').value = messages.join('\n');
+    };
+
+    function vlnws_send(data) {
+        var json_data = {
+            "message": data
+        };
+        document.getElementById('rosTopicText').innerText = '开始推理...';
+        vlnws.send(JSON.stringify(json_data));
+    }
+
+    ros.on('connection', function() {
+        console.log('Connected to websocket server.');
+    });
+
+    ros.on('error', function(error) {
+        console.error('Error connecting to websocket server: ', error);
+    });
+
+    ros.on('close', function() {
+        console.log('Connection to websocket server closed.');
+    });
+
+    const topics = [
+        {name: '/front_1_filter/image_raw/compressed', title: 'Front 1'},
+        {name: '/front_2/image_raw/compressed', title: 'Front 2'},
+        {name: '/robot/navi_screenshot/compressed', title: 'Navi'},
+        {name: '/camera_1_filter/image_raw/compressed', title: 'Camera 1'},
+        {name: '/camera_2_filter/image_raw/compressed', title: 'Camera 2'},
+        {name: '/robot/track/compressed', title: 'Track'},
+        {name: '/camera_4_filter/image_raw/compressed', title: 'Camera 4'},
+        {name: '/camera_3_filter/image_raw/compressed', title: 'Camera 3'}
+    ];
+
+    const imageGrid = document.getElementById('imageGrid');
+    const imuFrameRateDiv = document.getElementById('imuFrameRate');
+    const poseFrameRateDiv = document.getElementById('Pose');
+
+    let imuMessageCount = 0;
+    let imuFrameRateInterval;
+
+    function updateImuFrameRate() {
+        imuFrameRateDiv.innerText = `IMU Frame Rate: ${imuMessageCount.toFixed(2)} Hz`;
+        imuMessageCount = 0;
+    }
+
+    imuFrameRateInterval = setInterval(updateImuFrameRate, 1000);
+
+    const imuTopic = new ROSLIB.Topic({
+        ros : ros,
+        name : '/robot/imu_raw',
+        messageType : 'sensor_msgs/Imu'
+    });
+
+    imuTopic.subscribe(function(message) {
+        imuMessageCount++;
+    });
+
+    topics.forEach((topicInfo, index) => {
+        const container = document.createElement('div');
+        container.className = 'image-container';
+        container.id = `img-${index}`;
+
+        const img = document.createElement('img');
+        img.alt = topicInfo.title;
+        container.appendChild(img);
+
+        const titleDiv = document.createElement('div');
+        titleDiv.className = 'image-title';
+        titleDiv.innerText = topicInfo.title;
+        container.appendChild(titleDiv);
+
+        imageGrid.appendChild(container);
+
+        const imageTopic = new ROSLIB.Topic({
+            ros : ros,
+            name : topicInfo.name,
+            messageType : 'sensor_msgs/CompressedImage'
+        });
+
+        let imageCount = 0;
+        const frameRateDiv = document.getElementById(topicInfo.title);
+
+        imageTopic.subscribe(function(message) {
+            imageCount++;
+            img.src = "data:image/jpeg;base64," + message.data;
+        });
+        setInterval(function() {
+            console.log('topic: ' + topicInfo.name + ' imageCount: ' + imageCount);
+            frameRateDiv.innerText = topicInfo.title + ' Frame Rate: ' + imageCount.toFixed(2) + ' Hz';
+            imageCount = 0;
+        }, 1000);
+    });
+
+    function publishRestartMessage() {
+        const vinsRestartTopic = new ROSLIB.Topic({
+            ros : ros,
+            name : '/vins_restart',
+            messageType : 'std_msgs/Bool'
+        });
+
+        const message = new ROSLIB.Message({
+            data: true
+        });
+
+        vinsRestartTopic.publish(message);
+        console.log('Published message to /vins_restart: true');
+        const lioRestartTopic = new ROSLIB.Topic({
+            ros : ros,
+            name : '/fast_livo/restart_signal',
+            messageType : 'std_msgs/Empty'
+        });
+
+        lioRestartTopic.publish(new ROSLIB.Message({}));
+        console.log('Published message to /fast_livo/restart_signal');
+    }
+    function SubmitCmd(text) {
+        fetch("/submit", {
+            method: "POST",
+            headers: {
+                "Content-Type": "text/plain"
+            },
+            body: text
+        })
+        .then(response => response.text())
+        .then(data => {
+            alert("Server Response: " + data);
+        })
+        .catch(error => {
+            alert("Error: " + error);
+        });
+    }
+    document.getElementById("Reboot").onclick = function() {
+        SubmitCmd("reboot");
+    };
+    document.getElementById("Start").onclick = function() {
+        SubmitCmd("start");
+    };
+    document.getElementById("Stop").onclick = function() {
+        SubmitCmd("webstop");
+    };
+    function publishInferenceCmd(cmd) {
+        const inferenceCmdTopic = new ROSLIB.Topic({
+            ros : ros,
+            name : '/inference/cmd',
+            messageType : 'std_msgs/String'
+        });
+
+        const message = new ROSLIB.Message({
+            data: cmd
+        });
+        document.getElementById('rosTopicText').innerText = '开始推理...';
+        inferenceCmdTopic.publish(message);
+        console.log('Published message to /inference/cmd: ' + cmd);
+    }
+
+    function publishTron1Cmd(cmd) {
+        const tron1CmdTopic = new ROSLIB.Topic({
+            ros : ros,
+            name : '/robot/mode',
+            messageType : 'std_msgs/String'
+        });
+
+        const message = new ROSLIB.Message({
+            data: cmd
+        });
+        tron1CmdTopic.publish(message);
+        console.log('Published message to /robot/mode: ' + cmd);
+    }
+
+    const stringListener = new ROSLIB.Topic({
+        ros: ros,
+        name: '/inference/result',
+        messageType: 'std_msgs/String'
+    });
+
+    const poseListener = new ROSLIB.Topic({
+        ros: ros,
+        name: '/vio/pose',
+        messageType: 'geometry_msgs/PoseStamped'
+    });
+
+    poseListener.subscribe(function(message) {
+        console.log('Received path message:', message);
+        poseFrameRateDiv.innerText = 'Pose x: ' + message.pose.position.x.toFixed(3) + ' y: ' + message.pose.position.y.toFixed(3) + ' z: ' + message.pose.position.z.toFixed(3);
+    });
+
+    function publishPath(text) {
+        const message = new ROSLIB.Message({
+            data: text
+        });
+        console.log('Published path: ' + text);
+        stringListener.publish(message);
+    }
+
+    stringListener.subscribe(function(message) {
+        document.getElementById('rosTopicText').innerText = message.data;
+    });
+  </script>
+</body>
+</html>

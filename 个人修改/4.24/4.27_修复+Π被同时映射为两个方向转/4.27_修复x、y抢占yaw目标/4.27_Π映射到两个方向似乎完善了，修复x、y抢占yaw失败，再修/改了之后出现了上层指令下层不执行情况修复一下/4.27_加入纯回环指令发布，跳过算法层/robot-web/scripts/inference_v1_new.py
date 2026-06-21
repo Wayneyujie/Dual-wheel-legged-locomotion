@@ -1,0 +1,711 @@
+#!/usr/bin/env python3
+# -*- coding: utf-8 -*-
+
+import os
+import json
+
+from numpy.lib.function_base import angle
+import cv2
+import base64
+import requests
+import re
+import glob
+import argparse
+import time
+import numpy as np
+import rclpy
+import math
+from rclpy.node import Node
+from collections import deque
+from sensor_msgs.msg import Image, CompressedImage
+from nav_msgs.msg import Odometry, Path
+from geometry_msgs.msg import PoseStamped
+from std_msgs.msg import String, Int32, Float32MultiArray, Float32, Float64
+import websocket
+import threading
+from datetime import datetime
+from pathlib import Path
+
+class InferenceNode(Node):
+    def __init__(self):
+        super().__init__('inference_node')
+        self.cmd_subscriber = self.create_subscription(
+            String,
+            '/inference/cmd',
+            self.process_cmd,
+            10
+        )
+        self.front_1_filter_publisher = self.create_publisher(
+            CompressedImage,
+            '/front_1_filter/image_raw/compressed',
+            10
+        )
+        self.camera_1_filter_publisher = self.create_publisher(
+            CompressedImage,
+            '/camera_1_filter/image_raw/compressed',
+            10
+        )
+        self.camera_2_filter_publisher = self.create_publisher(
+            CompressedImage,
+            '/camera_2_filter/image_raw/compressed',
+            10
+        )
+        self.camera_3_filter_publisher = self.create_publisher(
+            CompressedImage,
+            '/camera_3_filter/image_raw/compressed',
+            10
+        )
+        self.camera_4_filter_publisher = self.create_publisher(
+            CompressedImage,
+            '/camera_4_filter/image_raw/compressed',
+            10
+        )
+        self.pixel_target_publisher = self.create_publisher(
+            String,
+            '/robot/pixel_target',
+            10
+        )
+        self.stitch_filter_publisher = self.create_publisher(
+            CompressedImage,
+            '/stitch/image_raw/compressed',
+            10
+        )
+        self.camera_pubmap = {}
+        self.camera_pubmap['front_1'] = self.front_1_filter_publisher
+        self.camera_pubmap['camera_1'] = self.camera_1_filter_publisher
+        self.camera_pubmap['camera_2'] = self.camera_2_filter_publisher
+        self.camera_pubmap['camera_3'] = self.camera_3_filter_publisher
+        self.camera_pubmap['camera_4'] = self.camera_4_filter_publisher
+        self.front_1_image_subscriber = self.create_subscription(
+            CompressedImage,
+            '/front_1/image_raw/compressed',
+            self.process_image,
+            10
+        )
+        self.stitch_image_subscriber = self.create_subscription(
+            Image,
+            '/stitch/image_raw',
+            self.process_raw_image,
+            10
+        )
+        self.camera_1_image_subscriber = self.create_subscription(
+            CompressedImage,
+            '/camera_1/image_raw/compressed',
+            self.process_image,
+            10
+        )
+        self.camera_2_image_subscriber = self.create_subscription(
+            CompressedImage,
+            '/camera_2/image_raw/compressed',
+            self.process_image,
+            10
+        )
+        self.camera_3_image_subscriber = self.create_subscription(
+            CompressedImage,
+            '/camera_3/image_raw/compressed',
+            self.process_image,
+            10
+        )
+        self.camera_4_image_subscriber = self.create_subscription(
+            CompressedImage,
+            '/camera_4/image_raw/compressed',
+            self.process_image,
+            10
+        )
+        self.navi_image_subscriber = self.create_subscription(
+            CompressedImage,
+            '/robot/navi_screenshot/compressed',
+            self.process_image,
+            10
+        )
+        self.odom_subscriber = self.create_subscription(
+            Odometry,
+            '/robot/odom',
+            self.process_odom,
+            10
+        )
+        self.inference_result_publisher = self.create_publisher(
+            String,
+            '/inference/result',
+            10
+        )
+        self.remote_angle_publisher = self.create_publisher(
+            Int32,
+            '/robot/remote_angle',
+            10
+        )
+        self.remote_point_publisher = self.create_publisher(
+            PoseStamped,
+            '/robot/remote_goal',
+            10
+        )
+        self.action_done_subscriber = self.create_subscription(
+            Int32,
+            '/robot/action_done',
+            self.process_action_done,
+            10
+        )
+        self.magnetic_subscriber = self.create_subscription(
+            Float32MultiArray,
+            '/imu/euler',
+            self.process_magnetic,
+            10
+        )
+        self.test_magnetic_pitch_subscriber = self.create_subscription(
+            Float32,
+            '/robot/test_magnetic_pitch',
+            self.test_magnetic_pitch,
+            10
+        )
+        self.magnetic_pitch = 0.0
+        self.robot_id = os.getenv('ROBOT_ID')
+        self.image_map = {}
+        self.image_map['front_1'] = None
+        self.image_map['camera_1'] = None
+        self.image_map['camera_2'] = None
+        self.image_map['camera_3'] = None
+        self.image_map['camera_4'] = None
+        self.image_map['navi'] = None
+        self.image_timestamps = {}  # 存储图像时间戳
+        self.odom_deque = deque(maxlen=5000)
+        self.odom_lock = threading.Lock()  # 保护 odom_deque 的锁
+        self.ws = None
+        self.ws_url = "ws://10.24.99.217:9527"
+        # self.ws_url = "ws://127.0.0.1:1300"
+        self.ws_thread = None
+        self.task_status = 'idle'
+
+        # =========================
+        # Trace logging (JSONL)
+        # =========================
+        self._trace_lock = threading.Lock()
+        self._trace_seq = 0
+        self._trace_last_emit = {}
+        self._trace_odom_hz = float(os.getenv("INFERENCE_TRACE_ODOM_HZ", "10"))
+        self._trace_ctrl_hz = float(os.getenv("INFERENCE_TRACE_CTRL_HZ", "50"))
+        self._trace_enable = os.getenv("INFERENCE_TRACE_ENABLE", "1") not in ("0", "false", "False")
+        trace_dir = os.getenv("INFERENCE_TRACE_DIR", "/tmp")
+        try:
+            Path(trace_dir).mkdir(parents=True, exist_ok=True)
+        except Exception:
+            trace_dir = "/tmp"
+        trace_name = f"inference_trace_{datetime.now().strftime('%Y%m%d_%H%M%S')}.jsonl"
+        self._trace_path = str(Path(trace_dir) / trace_name)
+        self._trace_fp = None
+        if self._trace_enable:
+            try:
+                self._trace_fp = open(self._trace_path, "a", encoding="utf-8", buffering=1)
+                self.get_logger().info(f"Trace logging enabled: {self._trace_path}")
+            except Exception as e:
+                self.get_logger().error(f"Failed to open trace log: {e}")
+                self._trace_fp = None
+
+        # Subscribe for observability (do not affect control)
+        self._trace_remote_goal_sub = self.create_subscription(
+            PoseStamped, '/robot/remote_goal', self._trace_on_remote_goal, 10
+        )
+        self._trace_remote_angle_sub = self.create_subscription(
+            Int32, '/robot/remote_angle', self._trace_on_remote_angle, 10
+        )
+        self._trace_pixel_target_sub = self.create_subscription(
+            String, '/robot/pixel_target', self._trace_on_pixel_target, 10
+        )
+        self._trace_ctrl_x_sub = self.create_subscription(
+            Float64, '/ctrl/x_linear', self._trace_on_ctrl_x, 10
+        )
+        self._trace_ctrl_z_sub = self.create_subscription(
+            Float64, '/ctrl/z_angular', self._trace_on_ctrl_z, 10
+        )
+        # Note: /robot/odom already subscribed via self.odom_subscriber; we log inside process_odom.
+
+        self.connect_websocket()
+
+    def _now_ros_ns(self) -> int:
+        try:
+            return int(self.get_clock().now().nanoseconds)
+        except Exception:
+            return 0
+
+    def _header_to_ns(self, header) -> int:
+        try:
+            return int(header.stamp.sec) * 1_000_000_000 + int(header.stamp.nanosec)
+        except Exception:
+            return 0
+
+    def _trace_should_emit(self, key: str, hz: float) -> bool:
+        if hz <= 0:
+            return True
+        now = time.monotonic()
+        last = self._trace_last_emit.get(key, 0.0)
+        if (now - last) >= (1.0 / hz):
+            self._trace_last_emit[key] = now
+            return True
+        return False
+
+    def _trace_event(self, event: str, data: dict, header=None, throttle_key: str = None, throttle_hz: float = 0.0):
+        if not self._trace_fp:
+            return
+        if throttle_key is not None and not self._trace_should_emit(throttle_key, throttle_hz):
+            return
+        rec = {
+            "seq": None,
+            "event": event,
+            "t_wall_ns": time.time_ns(),
+            "t_ros_ns": self._now_ros_ns(),
+        }
+        if header is not None:
+            rec["header_ns"] = self._header_to_ns(header)
+            try:
+                rec["frame_id"] = header.frame_id
+            except Exception:
+                pass
+        rec.update(data or {})
+        with self._trace_lock:
+            self._trace_seq += 1
+            rec["seq"] = self._trace_seq
+            try:
+                self._trace_fp.write(json.dumps(rec, ensure_ascii=False) + "\n")
+            except Exception:
+                # Best-effort logging; never crash control
+                pass
+
+    def _trace_on_remote_goal(self, msg: PoseStamped):
+        self._trace_event(
+            "remote_goal",
+            {"x": float(msg.pose.position.x), "y": float(msg.pose.position.y), "z": float(msg.pose.position.z)},
+            header=msg.header,
+        )
+
+    def _trace_on_remote_angle(self, msg: Int32):
+        self._trace_event("remote_angle", {"deg": int(msg.data)}, throttle_key="remote_angle", throttle_hz=0)
+
+    def _trace_on_pixel_target(self, msg: String):
+        pts = None
+        x = None
+        y = None
+        try:
+            j = json.loads(msg.data)
+            pts = j.get("pts")
+            x = j.get("x")
+            y = j.get("y")
+        except Exception:
+            pass
+        self._trace_event("pixel_target", {"pts": pts, "x": x, "y": y, "raw": msg.data[:256]})
+
+    def _trace_on_ctrl_x(self, msg: Float64):
+        self._trace_event("ctrl_x", {"x_output": float(msg.data)}, throttle_key="ctrl", throttle_hz=self._trace_ctrl_hz)
+
+    def _trace_on_ctrl_z(self, msg: Float64):
+        self._trace_event("ctrl_z", {"z_output": float(msg.data)}, throttle_key="ctrl", throttle_hz=self._trace_ctrl_hz)
+
+    def process_magnetic(self, msg):
+        """处理磁力计数据"""
+        self.magnetic_pitch = msg.data[2]
+    def connect_websocket(self):
+        """连接 WebSocket 并在独立线程中运行"""
+        try:
+            # 如果已有连接，先关闭
+            if self.ws:
+                try:
+                    self.ws.close()
+                except Exception:
+                    pass
+
+            self.ws = websocket.WebSocketApp(
+                self.ws_url,
+                on_message=self.ws_on_message,
+                on_error=self.ws_on_error,
+                on_close=self.ws_on_close,
+                on_open=self.ws_on_open
+            )
+            # 在独立线程中运行 WebSocket
+            if self.ws_thread and self.ws_thread.is_alive():
+                # 如果线程还在运行，等待它结束
+                pass
+            self.ws_thread = threading.Thread(target=self.ws.run_forever, daemon=True)
+            self.ws_thread.start()
+            self.get_logger().info(f'Websocket连接线程已启动: {self.ws_url}')
+        except Exception as e:
+            self.get_logger().error(f'Websocket连接失败: {str(e)}')
+
+    def process_action_done(self, msg):
+        if msg.data == 1 and self.task_status == 'executing':
+            self.show_txt('action done')
+            keys = ['front_1', 'camera_1', 'camera_2', 'camera_3', 'camera_4']
+            if any(self.image_map.get(k) is None for k in keys):
+                self.show_txt('waiting for image')
+                return
+            images = {
+                'front_1': self.image_map['front_1'],
+                'camera_1': self.image_map['camera_1'],
+                'camera_2': self.image_map['camera_2'],
+                'camera_3': self.image_map['camera_3'],
+                'camera_4': self.image_map['camera_4']
+            }
+            result = self.process_vla('None', images)
+            self.show_txt(json.dumps(result))
+
+    def test_magnetic_pitch(self, msg):
+        angle = msg.data
+        gap = self.gap_angle(angle)
+        last_magnetic_pitch = self.magnetic_pitch
+        while abs(gap) > 10:
+            self.get_logger().info(f"gap: {-gap}, magnetic_pitch: {self.magnetic_pitch}")
+            self.remote_angle_publisher.publish(Int32(data=int(-gap)))
+            time.sleep(1)
+            if self.magnetic_pitch == last_magnetic_pitch:
+                self.get_logger().error(f"no magnetic pitch change, gap: {gap}")
+                return
+            last_magnetic_pitch = self.magnetic_pitch
+            gap = self.gap_angle(angle)
+
+    def gap_angle(self, angle):
+        """计算与磁力计角度的差距"""
+        gap = angle - self.magnetic_pitch
+        if gap > 180.0:
+            gap = 360.0 - gap
+        elif gap < -180.0:
+            gap = 360.0 + gap
+        return gap
+    # ws接收回调
+    def ws_on_message(self, ws, message):
+        # 回调处理ws接收到的消息
+        self.show_txt('handle message')
+        try:
+            recv_json = json.loads(message)
+            if recv_json.get('status') != 'success':
+                raise Exception(recv_json.get('message', message))
+            if recv_json.get('id') != self.robot_id:
+                raise Exception('wrong id: ' + recv_json.get('id'))
+            pts = recv_json.get('pts')
+            self._trace_event(
+                "ws_rx",
+                {
+                    "id": recv_json.get("id"),
+                    "pts": pts,
+                    "task_status": recv_json.get("task_status"),
+                    "angle": recv_json.get("angle", None),
+                    "pixel_target": recv_json.get("pixel_target", None),
+                    "action": recv_json.get("action", None),
+                },
+                throttle_key="ws_rx",
+                throttle_hz=0,
+            )
+            continue_action = False
+            try:
+                try:
+                    angle = recv_json.get('angle')
+                    angle = float(angle)
+                    gap = self.gap_angle(angle)
+                    last_magnetic_pitch = self.magnetic_pitch
+                    while abs(gap) > 10:
+                        self.get_logger().info(f"gap: {-gap}, magnetic_pitch: {self.magnetic_pitch}")
+                        self.remote_angle_publisher.publish(Int32(data=int(-gap)))
+                        time.sleep(1)
+                        if self.magnetic_pitch == last_magnetic_pitch:
+                            self.get_logger().error(f"no magnetic pitch change, gap: {gap}")
+                            return
+                        last_magnetic_pitch = self.magnetic_pitch
+                        gap = self.gap_angle(angle)
+                except Exception:
+                    angle = None
+                pixel_target = recv_json.get('pixel_target')
+                json_send = {
+                    'pts': int(pts),
+                    'x': float(pixel_target[0]),
+                    'y': float(pixel_target[1])
+                }
+                self.pixel_target_publisher.publish(String(data=json.dumps(json_send)))
+                continue_action = True
+            except Exception as e:
+                self.get_logger().info(f'error: {e}')
+                action_array = recv_json.get('action')
+                continue_action = True
+                for action in action_array:
+                    x = action[0]
+                    y = action[1]
+                    yaw = action[2]
+                    if x is not None and y is not None and yaw is not None and pts is not None:
+                        self.send_action(x, y, yaw, pts)
+            self.task_status = recv_json.get('task_status')
+            if self.task_status == 'executing' and continue_action:
+                keys = ['front_1', 'camera_1', 'camera_2', 'camera_3', 'camera_4']
+                if any(self.image_map.get(k) is None for k in keys):
+                    self.show_txt('waiting for image')
+                    return
+                images = {
+                    'front_1': self.image_map['front_1'],
+                    'camera_1': self.image_map['camera_1'],
+                    'camera_2': self.image_map['camera_2'],
+                    'camera_3': self.image_map['camera_3'],
+                    'camera_4': self.image_map['camera_4']
+                }
+                result = self.process_vla('None', images)
+                self.show_txt(json.dumps(result))
+            self.get_logger().info(f"Websocket成功接收: {message}")
+        except Exception as e:
+            self.show_txt('error: ' + str(e))
+            self.get_logger().error(f"ws_on_message解析异常: {str(e)}, 原始消息: {message}")
+
+    def ws_on_error(self, ws, error):
+        self.get_logger().error(f"Websocket发生错误: {str(error)}")
+
+    def ws_on_close(self, ws, close_status_code, close_msg):
+        self.get_logger().warn(f"Websocket已关闭 close_status={close_status_code}, close_msg={close_msg}")
+        # 在独立线程中延迟重连，避免阻塞
+        def reconnect():
+            time.sleep(2)  # 等待2秒后重连
+            if not (self.ws and self.ws.sock and self.ws.sock.connected):
+                self.get_logger().info("尝试重新连接 WebSocket...")
+                self.connect_websocket()
+        threading.Thread(target=reconnect, daemon=True).start()
+
+    def ws_on_open(self, ws):
+        self.get_logger().info("Websocket已连接(open)")
+
+    def send_action(self, x: float, y: float, yaw: float, pts: int):
+        if abs(x) < 1e-6 and abs(y) < 1e-6:
+            if abs(yaw) < 1e-6:
+                return
+            angle = 0
+            if yaw < 0:
+                angle = -yaw * 180 / np.pi
+            else:
+                angle = (2 * np.pi - yaw) * 180 / np.pi
+            self._trace_event(
+                "send_action_yaw_only",
+                {"pts": pts, "yaw_rad": float(yaw), "angle_deg": float(angle)},
+            )
+            self.remote_angle_publisher.publish(Int32(data=int(angle)))
+        else:
+            timesec = float(pts) / 1000.0
+            lastest_odom = None
+            # 使用锁保护，并创建副本进行迭代
+            odom_list = []
+            with self.odom_lock:
+                odom_list = list(reversed(self.odom_deque))
+            for odom in odom_list:
+                if odom.header.stamp.sec + odom.header.stamp.nanosec * 1e-9 <= timesec:
+                    lastest_odom = odom
+                    break
+            if lastest_odom != None and timesec - (lastest_odom.header.stamp.sec + lastest_odom.header.stamp.nanosec * 1e-9) > 0.5:
+                self.show_txt('odom timestamp is too old')
+                self._trace_event(
+                    "send_action_skip",
+                    {
+                        "reason": "odom_too_old",
+                        "pts": pts,
+                        "timesec": float(timesec),
+                        "odom_header_ns": self._header_to_ns(lastest_odom.header) if lastest_odom else None,
+                    },
+                )
+                return
+            if lastest_odom is not None:
+                base_x = lastest_odom.pose.pose.position.x
+                base_y = lastest_odom.pose.pose.position.y
+                q = lastest_odom.pose.pose.orientation
+                # 从四元数计算 yaw 角
+                # 使用公式: yaw = atan2(2*(w*z + x*y), 1 - 2*(y^2 + z^2))
+                base_yaw = math.atan2(2.0 * (q.w * q.z + q.x * q.y), 1.0 - 2.0 * (q.y * q.y + q.z * q.z))
+                rel_x = x
+                rel_y = y
+                if rel_x < 0:
+                    print(f'rel_x: {rel_x}, rel_y: {rel_y}', 'point at back of robot skip')
+                    self._trace_event(
+                        "send_action_skip",
+                        {"reason": "rel_x_negative", "pts": pts, "rel_x": float(rel_x), "rel_y": float(rel_y)},
+                    )
+                    return
+                abs_x = base_x + np.cos(base_yaw) * rel_x - np.sin(base_yaw) * rel_y
+                abs_y = base_y + np.sin(base_yaw) * rel_x + np.cos(base_yaw) * rel_y
+                self._trace_event(
+                    "send_action_xy",
+                    {
+                        "pts": pts,
+                        "timesec": float(timesec),
+                        "rel_x": float(rel_x),
+                        "rel_y": float(rel_y),
+                        "yaw_rad": float(yaw),
+                        "base_x": float(base_x),
+                        "base_y": float(base_y),
+                        "base_yaw": float(base_yaw),
+                        "abs_x": float(abs_x),
+                        "abs_y": float(abs_y),
+                    },
+                    header=lastest_odom.header,
+                )
+
+                pose_msg = PoseStamped()
+                pose_msg.header.stamp = lastest_odom.header.stamp
+                pose_msg.header.frame_id = 'world'
+                pose_msg.pose.position.x = abs_x
+                pose_msg.pose.position.y = abs_y
+                pose_msg.pose.position.z = lastest_odom.pose.pose.position.z
+                self.remote_point_publisher.publish(pose_msg)
+                self.show_txt(f'Goal sent: ({abs_x:.2f}, {abs_y:.2f})')
+            else:
+                self.show_txt('No valid odom found for time')
+                self._trace_event(
+                    "send_action_skip",
+                    {"reason": "no_valid_odom", "pts": pts, "timesec": float(timesec)},
+                )
+
+    def call_api(self, task, images):
+        # 调用API进行推理
+        maxtime = max(self.image_timestamps.values()) if self.image_timestamps else 0
+        try:
+            # 构建请求数据
+            data = {
+                'id': self.robot_id,
+                'task': task,
+                'pts': int(maxtime * 1000),
+                'images': {}
+            }
+            for key, value in images.items():
+                data['images'][key] = base64.b64encode(value).decode('utf-8')
+            # 将数据转换为JSON字符串
+            json_data = json.dumps(data)
+            # 发送数据
+            try:
+                if self.ws and self.ws.sock and self.ws.sock.connected:
+                    self.ws.send(json_data)
+                    return "success"
+                else:
+                    self.get_logger().warn('Websocket未连接，尝试重连')
+                    self.connect_websocket()
+                    time.sleep(0.5)
+                    if self.ws and self.ws.sock and self.ws.sock.connected:
+                        self.ws.send(json_data)
+                        return "success"
+                    else:
+                        return "error"
+            except Exception as e:
+                # 如果连接断开，尝试重连一次
+                self.get_logger().warn(f'Websocket连接断开，尝试重连: {str(e)}')
+                try:
+                    if self.ws:
+                        self.ws.close()
+                except Exception:
+                    pass
+                # 重新连接
+                self.connect_websocket()
+                # 等待连接建立
+                time.sleep(0.5)
+                if self.ws and self.ws.sock and self.ws.sock.connected:
+                    self.ws.send(json_data)
+                    return "success"
+                else:
+                    self.get_logger().error('Websocket重连失败')
+                    return "error"
+        except Exception as e:
+            self.get_logger().error(f'调用API失败: {str(e)}')
+            return "error"
+
+    def show_txt(self, txt):
+        self.inference_result_publisher.publish(String(data=txt))
+
+    def process_vla(self, task, images):
+        if len(task) == 0:
+            return self.call_api('None', images)
+        else:
+            return self.call_api(task, images)
+
+    def process_cmd(self, msg):
+        print(f"收到命令: {msg.data}")
+        self.show_txt('handle command')
+        try:
+            if msg.data.split(':')[0] == 'vla':
+                keys = ['front_1', 'camera_1', 'camera_2', 'camera_3', 'camera_4']
+                if any(self.image_map.get(k) is None for k in keys):
+                    self.show_txt('waiting for image')
+                    return
+                images = {
+                    'front_1': self.image_map['front_1'],
+                    'camera_1': self.image_map['camera_1'],
+                    'camera_2': self.image_map['camera_2'],
+                    'camera_3': self.image_map['camera_3'],
+                    'camera_4': self.image_map['camera_4']
+                }
+                result = self.process_vla(msg.data.split(':')[1], images)
+                self.show_txt(json.dumps(result))
+            elif msg.data.split(':')[0] == 'stop':
+                keys = ['front_1', 'camera_1', 'camera_2', 'camera_3', 'camera_4']
+                if any(self.image_map.get(k) is None for k in keys):
+                    self.show_txt('waiting for image')
+                    return
+                images = {
+                    'front_1': self.image_map['front_1'],
+                    'camera_1': self.image_map['camera_1'],
+                    'camera_2': self.image_map['camera_2'],
+                    'camera_3': self.image_map['camera_3'],
+                    'camera_4': self.image_map['camera_4']
+                }
+                result = self.process_vla('stop', images)
+                self.show_txt(json.dumps(result))
+            elif msg.data.split(':')[0] == 'test':
+                self.send_action(1.0, -0.2, 0.0, int(self.image_timestamps['camera_1'] * 1000))
+                self.send_action(2.0, -0.4, 0.0, int(self.image_timestamps['camera_1'] * 1000))
+                self.send_action(3.0, -0.6, 0.0, int(self.image_timestamps['camera_1'] * 1000))
+            else:
+                self.show_txt('error')
+        except Exception as e:
+            self.get_logger().error(f'处理命令失败: {str(e)}')
+            self.show_txt('error')
+
+    def process_raw_image(self, msg):
+        if msg.header.frame_id == 'stitch':
+            img = np.frombuffer(msg.data, dtype=np.uint8).reshape(msg.height, msg.width, 3)
+            img = cv2.cvtColor(img, cv2.COLOR_RGB2BGR)
+            _, encoded_img = cv2.imencode('.jpg', img)
+            self.image_map['front_1'] = encoded_img.tobytes()
+            if self.image_timestamps.get('front_1') is not None and msg.header.stamp.sec != int(self.image_timestamps['front_1']):
+                self.stitch_filter_publisher.publish(CompressedImage(data=encoded_img.tobytes(), header=msg.header))
+            self.image_timestamps['front_1'] = msg.header.stamp.sec + msg.header.stamp.nanosec * 1e-9
+
+    def process_image(self, msg):
+        if msg.header.frame_id == 'front_1':
+            return
+        if 'camera' in msg.header.frame_id or 'front' in msg.header.frame_id:
+            self.image_map[msg.header.frame_id] = msg.data
+            # 存储时间戳
+            if self.image_timestamps.get(msg.header.frame_id) is not None and msg.header.stamp.sec != int(self.image_timestamps[msg.header.frame_id]):
+                self.camera_pubmap[msg.header.frame_id].publish(msg)
+            self.image_timestamps[msg.header.frame_id] = msg.header.stamp.sec + msg.header.stamp.nanosec * 1e-9
+        else:
+            self.image_map['navi'] = msg.data
+            # 存储导航图像时间戳
+            self.image_timestamps['navi'] = msg.header.stamp.sec + msg.header.stamp.nanosec * 1e-9
+
+    def process_odom(self, msg):
+        with self.odom_lock:
+            self.odom_deque.append(msg)
+        # Log odom at a reduced rate (default 10Hz)
+        try:
+            q = msg.pose.pose.orientation
+            yaw = math.atan2(2.0 * (q.w * q.z + q.x * q.y), 1.0 - 2.0 * (q.y * q.y + q.z * q.z))
+        except Exception:
+            yaw = None
+        self._trace_event(
+            "odom",
+            {
+                "x": float(msg.pose.pose.position.x),
+                "y": float(msg.pose.pose.position.y),
+                "z": float(msg.pose.pose.position.z),
+                "yaw": float(yaw) if yaw is not None else None,
+                "vx": float(msg.twist.twist.linear.x),
+                "vy": float(msg.twist.twist.linear.y),
+                "wz": float(msg.twist.twist.angular.z),
+            },
+            header=msg.header,
+            throttle_key="odom",
+            throttle_hz=self._trace_odom_hz,
+        )
+
+def main():
+    # 初始化ROS2节点
+    rclpy.init()
+    node = InferenceNode()
+    rclpy.spin(node)
+
+if __name__ == "__main__":
+    main()

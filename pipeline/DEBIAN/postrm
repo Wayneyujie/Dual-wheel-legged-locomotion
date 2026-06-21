@@ -1,0 +1,9 @@
+echo
+echo Deeproute.ai!!!
+echo
+
+systemctl stop robot
+rm /lib/systemd/system/robot.service
+systemctl daemon-reload
+
+exit 0

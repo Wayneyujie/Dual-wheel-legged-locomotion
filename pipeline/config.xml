@@ -1,0 +1,23 @@
+<?xml version="1.0" encoding="UTF-8"?>
+
+<project>
+    <!-- default project-->
+    <subproject id="orin">
+        <module_name>robot</module_name>
+        <optional_task>null</optional_task>
+        <!-- orin is arm64 architecture -->
+        <architecture>arm64</architecture>
+        <version>null</version>
+        <depends>
+            <depend> </depend>
+        </depends>
+        <maintainers>
+            <maintainer>guoweili@deeproute.ai</maintainer>
+        </maintainers>
+        <priority>optional</priority>
+        <breaks>
+            <break> </break>
+        </breaks>
+        <description>robot hardware</description>
+    </subproject>
+</project>

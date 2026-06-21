@@ -1,0 +1,39 @@
+tron1_node:
+  ros__parameters:
+    x_kp: 0.5
+    x_ki: 0.005
+    x_kd: 0.03
+
+    z_kp: 0.05
+    z_ki: 0.05
+    z_kd: 0.05
+
+    x_target: 0.3
+    z_target: 1
+
+pids:
+  - name: x_pid
+    # pid: [0.01, 0.5, 0.2]
+
+    # plane
+    # pid: [0.5, 0.01, 1.5]
+    # pid: [0.4, 0.02, 2.2]
+    # pid: [0.5, 0.008, 0.1] #
+
+    # incline
+    # pid: [0.5, 0.012, 0.18]
+    # pid: [0.1, 0.028, 0.5]
+    # pid: [0.01, 0.01, 5]
+    integral_time: 1.0
+    dt: 0.01
+    min_output: -0.3
+    max_output: 0.3
+    max_speed: 2.0
+
+  - name: z_pid
+    # pid: [0.05, 0.05, 0.5] #
+    integral_time: 1.0
+    dt: 0.1
+    min_output: -0.5
+    max_output: 0.5
+    max_speed: 2.0

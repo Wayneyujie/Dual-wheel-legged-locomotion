@@ -1,0 +1,151 @@
+<!DOCTYPE html>
+<html>
+<head>
+    <title>圆形选点</title>
+    <style>
+        .circle {
+            width: 300px;
+            height: 300px;
+            border-radius: 50%;
+            border: 2px solid black;
+            position: relative;
+            margin: 50px auto;
+            background-color: #f0f0f0;
+        }
+        .point {
+            width: 6px;
+            height: 6px;
+            background-color: red;
+            border-radius: 50%;
+            position: absolute;
+            transform: translate(-50%, -50%);
+            display: none;
+        }
+        .origin {
+            width: 6px;
+            height: 6px;
+            background-color: black;
+            border-radius: 50%;
+            position: absolute;
+            top: 50%;
+            left: 50%;
+            transform: translate(-50%, -50%);
+        }
+        .coordinates {
+            text-align: center;
+            margin-top: 20px;
+        }
+        .container {
+            display: flex;
+            justify-content: center;
+            gap: 50px;
+        }
+        .circle-container {
+            text-align: center;
+        }
+        /* Add style for center coordinates */
+        .center-coordinates {
+            text-align: center;
+            margin-top: 5px;
+            font-size: 12px;
+            color: #666;
+        }
+    </style>
+</head>
+<body>
+    <div class="container">
+        <div class="circle-container">
+            <h3>坐标选择</h3>
+            <div id="position-circle" class="circle">
+                <div id="position-point" class="point"></div>
+                <div class="origin"></div>
+            </div>
+            <div class="coordinates">坐标: <span id="coords"></span></div>
+            <div class="center-coordinates">(原点坐标: 0m, 0m)</div>
+        </div>
+        <div class="circle-container">
+            <h3>角度选择</h3>
+            <div id="angle-circle" class="circle">
+                <div id="angle-point" class="point"></div>
+                <div class="origin"></div>
+            </div>
+            <div class="coordinates">角度: <span id="angle"></span></div>
+            <div class="center-coordinates">(原点角度: 0°)</div>
+        </div>
+    </div>
+
+    <script>
+        const positionCircle = document.getElementById('position-circle');
+        const positionPoint = document.getElementById('position-point');
+        const angleCircle = document.getElementById('angle-circle');
+        const anglePoint = document.getElementById('angle-point');
+        const coords = document.getElementById('coords');
+        const angle = document.getElementById('angle');
+
+        positionCircle.addEventListener('click', function(e) {
+            const rect = positionCircle.getBoundingClientRect();
+            const centerX = rect.width / 2;
+            const centerY = rect.height / 2;
+            
+            const x = e.clientX - rect.left - centerX;
+            const y = e.clientY - rect.top - centerY;
+            
+            const distance = Math.sqrt(x * x + y * y);
+            
+            if (distance <= centerX) {
+                positionPoint.style.display = 'block';
+                positionPoint.style.left = (e.clientX - rect.left) + 'px';
+                positionPoint.style.top = (e.clientY - rect.top) + 'px';
+                
+                const normalizedX = (x / centerX) * 5;
+                const normalizedY = -(y / centerY) * 5;
+                
+                coords.textContent = `x: ${normalizedX.toFixed(2)}m, y: ${normalizedY.toFixed(2)}m`;
+                
+                fetch('/api/point', {
+                    method: 'POST',
+                    headers: {
+                        'Content-Type': 'application/json'
+                    },
+                    body: JSON.stringify({
+                        x: normalizedX.toFixed(2),
+                        y: normalizedY.toFixed(2)
+                    })
+                });
+            }
+        });
+
+        angleCircle.addEventListener('click', function(e) {
+            const rect = angleCircle.getBoundingClientRect();
+            const centerX = rect.width / 2;
+            const centerY = rect.height / 2;
+            
+            const x = e.clientX - rect.left - centerX;
+            const y = e.clientY - rect.top - centerY;
+            
+            const distance = Math.sqrt(x * x + y * y);
+            
+            if (distance <= centerX) {
+                anglePoint.style.display = 'block';
+                anglePoint.style.left = (e.clientX - rect.left) + 'px';
+                anglePoint.style.top = (e.clientY - rect.top) + 'px';
+                
+                let angleRad = Math.atan2(x, -y);
+                let angleDeg = (angleRad * 180 / Math.PI + 360) % 360;
+                
+                angle.textContent = `${angleDeg.toFixed(2)}°`;
+                
+                fetch('/api/yaw', {
+                    method: 'POST',
+                    headers: {
+                        'Content-Type': 'application/json'
+                    },
+                    body: JSON.stringify({
+                        yaw: angleRad.toFixed(2)
+                    })
+                });
+            }
+        });
+    </script>
+</body>
+</html>

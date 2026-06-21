@@ -1,0 +1,16 @@
+{"type":"xy","x":5.0,"y":0.0,"yaw":0.0}
+
+{"type":"yaw","yaw":3.1415926}
+{"type":"sleep","dt":1}
+{"type":"xy","x":3.0,"y":0.0,"yaw":0.0}
+
+{"type":"xy","x":1.0,"y":0.0,"yaw":0.0}
+{"type":"sleep","dt":0.5}
+{"type":"xy","x":1.0,"y":0.0,"yaw":0.0}
+
+ros2 topic pub --once /inference/cmd std_msgs/msg/String "{data: 'replay'}"
+ros2 topic pub --once /inference/cmd std_msgs/msg/String "{data: 'replay_stop'}"
+ln -s /tmp/ctrl.log  ./inference_trace_latest.log
+cd ~
+
+y正值左；
